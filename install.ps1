@@ -27,11 +27,11 @@ if (-not (Test-Path -LiteralPath $verificationPath)) {
 
 $verification = Get-Content -LiteralPath $verificationPath -Raw | ConvertFrom-Json
 $resolvedPackageRoot = [System.IO.Path]::GetFullPath($packageDir).TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
-$sourceFiles = Get-ChildItem -LiteralPath $packageDir -Recurse -File
+$sourceFiles = @(Get-ChildItem -LiteralPath $packageDir -Recurse -File)
 
-$expectedProps = $verification.packageFiles.PSObject.Properties
+$expectedProps = @($verification.packageFiles.PSObject.Properties)
 if ($sourceFiles.Count -ne $expectedProps.Count) {
-  throw "Package file count does not match build/verification.json. Re-run build.ps1."
+  throw "Package file count ($($sourceFiles.Count)) does not match build/verification.json ($($expectedProps.Count)). Re-run build.ps1."
 }
 
 $fileEntries = @()
