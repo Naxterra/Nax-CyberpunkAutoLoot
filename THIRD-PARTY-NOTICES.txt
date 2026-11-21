@@ -1,0 +1,9 @@
+THIRD-PARTY NOTICES
+
+Nax-CyberpunkAutoLoot bundles only its own source files (package\r6\scripts\NaxAutoLoot\NaxAutoLoot.reds and package\bin\x64\plugins\cyber_engine_tweaks\mods\NaxAutoLoot\init.lua) plus LICENSE and this notice file. No external libraries or third-party code are redistributed inside the package or release archive.
+
+The mod targets user-installed runtime frameworks that are obtained separately and not bundled:
+- Cyberpunk 2077 Redscript runtime and compiler (external game tooling).
+- Cyber Engine Tweaks (external user-installed mod framework).
+- Mod Settings (external user-installed mod framework).
+- Equipment-EX (optional external user-installed mod framework).
