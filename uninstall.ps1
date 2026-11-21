@@ -1,3 +1,4 @@
+#Requires -Version 7
 param(
   [Parameter(Mandatory = $true)]
   [string]$GameDirectory
@@ -21,35 +22,24 @@ $defaultRelativePaths = @(
 )
 
 $relativePaths = $defaultRelativePaths
-$backupDir = ""
-$backedUpFiles = @()
-
 if (Test-Path -LiteralPath $manifestPath) {
   $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
   if ($manifest.installedFiles) {
     $relativePaths = @($manifest.installedFiles | ForEach-Object { $_.relativePath })
   }
-  if ($manifest.backupDir) {
-    $backupDir = [string]$manifest.backupDir
-  }
-  if ($manifest.backedUpFiles) {
-    $backedUpFiles = @($manifest.backedUpFiles)
-  }
 }
+
+$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$uninstallBackupDir = Join-Path $PSScriptRoot ("build\uninstall-backups\NaxAutoLoot-$timestamp")
 
 foreach ($rel in $relativePaths) {
   $target = Join-Path $GameDirectory ($rel.Replace("/", "\"))
-  if ($backedUpFiles -contains $rel -and $backupDir) {
-    $backupSource = Join-Path $backupDir ($rel.Replace("/", "\"))
-    if (Test-Path -LiteralPath $backupSource) {
-      $parent = Split-Path -Path $target -Parent
-      New-Item -ItemType Directory -Path $parent -Force | Out-Null
-      Copy-Item -LiteralPath $backupSource -Destination $target -Force
-      Write-Host "Restored backup: $rel"
-      continue
-    }
-  }
   if (Test-Path -LiteralPath $target) {
+    $backupTarget = Join-Path $uninstallBackupDir ($rel.Replace("/", "\"))
+    $backupParent = Split-Path -Path $backupTarget -Parent
+    New-Item -ItemType Directory -Path $backupParent -Force | Out-Null
+    Copy-Item -LiteralPath $target -Destination $backupTarget -Force
+
     Remove-Item -LiteralPath $target -Force
     Write-Host "Removed: $rel"
   }

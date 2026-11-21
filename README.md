@@ -40,7 +40,7 @@ Run `install.ps1` while Cyberpunk 2077 is closed to back up any existing `NaxAut
 pwsh -NoProfile -File .\install.ps1 -GameDirectory "<Cyberpunk 2077>"
 ```
 
-Run `uninstall.ps1` while Cyberpunk 2077 is closed to remove installed `NaxAutoLoot` files and restore backed-up files if present.
+Run `uninstall.ps1` while Cyberpunk 2077 is closed to back up and remove installed `NaxAutoLoot` files cleanly.
 
 ```powershell
 pwsh -NoProfile -File .\uninstall.ps1 -GameDirectory "<Cyberpunk 2077>"

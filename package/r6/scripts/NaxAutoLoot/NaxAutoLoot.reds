@@ -124,10 +124,6 @@ public let naxALPending: array<ref<PendingScrap>>;
 protected cb func OnGameAttached() -> Bool {
   let result: Bool = wrappedMethod();
   ArrayClear(this.naxALPending);
-  let registry: ref<Registry> = GetLootRegistry(this.GetGame());
-  if IsDefined(registry) {
-    registry.Clear();
-  };
   if !IsDefined(this.naxALSettings) {
     this.naxALSettings = new Settings();
     ModSettings.RegisterListenerToClass(this.naxALSettings);
@@ -420,14 +416,11 @@ public class Runtime extends IScriptable {
     };
     let item: ref<ItemObject> = object as ItemObject;
     if IsDefined(item) {
-      if item.IsContainer() {
-        return true;
-      };
       if item.IsConnectedWithDrop() {
         let connectedDrop: ref<gameItemDropObject> = item.GetConnectedItemDrop();
-        return IsDefined(connectedDrop) && !connectedDrop.IsEmpty();
+        return IsDefined(connectedDrop) && this.Accessible(player, connectedDrop, radius);
       };
-      return false;
+      return item.IsContainer();
     };
     return false;
   }
@@ -528,12 +521,9 @@ public class Runtime extends IScriptable {
     if !IsDefined(drop) && IsDefined(itemObject) && itemObject.IsConnectedWithDrop() {
       drop = itemObject.GetConnectedItemDrop();
       if IsDefined(drop) {
-        let dropID: EntityID = drop.GetEntityID();
-        if !EntityID.IsDefined(dropID) || ArrayContains(Deref(processedIDs), dropID) {
-          return 0;
-        };
-        ArrayPush(Deref(processedIDs), dropID);
+        return this.CollectFrom(player, drop, radius, budget, processedIDs, false);
       };
+      return 0;
     };
     if IsDefined(drop) {
       return this.CollectDrop(ts, player, drop, budget);

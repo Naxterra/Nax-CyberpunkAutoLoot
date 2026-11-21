@@ -115,17 +115,28 @@ class TestAutoLootContracts(unittest.TestCase):
         self.assertIn("if playerAdded > 0 || sourceRemoved > 0", drop_block)
         collect_from_block = self.reds_text.split("private func CollectFrom", 1)[1].split("private func ScrapPending", 1)[0]
         self.assertIn("allowOwnerFallback", collect_from_block)
-        self.assertIn("ArrayContains(Deref(processedIDs), dropID)", collect_from_block)
+        self.assertIn("return this.CollectFrom(player, drop, radius, budget, processedIDs, false);", collect_from_block)
+        accessible_block = self.reds_text.split("private func Accessible", 1)[1].split("private func Remember", 1)[0]
+        self.assertIn("this.Accessible(player, connectedDrop, radius)", accessible_block)
 
     def test_detach_and_attach_clear_stale_state(self) -> None:
         attach_block = self.reds_text.split("@wrapMethod(PlayerPuppet)\nprotected cb func OnGameAttached()", 1)[1].split("@wrapMethod(PlayerPuppet)\nprotected cb func OnDetach()", 1)[0]
         detach_block = self.reds_text.split("@wrapMethod(PlayerPuppet)\nprotected cb func OnDetach()", 1)[1].split("@wrapMethod(NPCPuppet)", 1)[0]
         self.assertIn("ArrayClear(this.naxALPending);", attach_block)
-        self.assertIn("registry.Clear();", attach_block)
+        self.assertNotIn("registry.Clear();", attach_block)
         self.assertIn("ArrayClear(this.naxALPending);", detach_block)
         self.assertIn("registry.Clear();", detach_block)
         candidates_block = self.reds_text.split("public func Candidates(game: GameInstance)", 1)[1].split("public func GetLootRegistry", 1)[0]
         self.assertIn("this.m_entities = retained;", candidates_block)
+
+    def test_uninstall_removes_payload_instead_of_restoring_prior_mod(self) -> None:
+        install_text = (REPO_ROOT / "install.ps1").read_text(encoding="utf-8")
+        uninstall_text = (REPO_ROOT / "uninstall.ps1").read_text(encoding="utf-8")
+        manifest_block = install_text.split("$manifest = [ordered]@{", 1)[1].split("  $manifestPath", 1)[0]
+        self.assertNotIn("backedUpFiles =", manifest_block)
+        self.assertIn("preInstallBackupDir =", manifest_block)
+        self.assertIn("Remove-Item -LiteralPath $target -Force", uninstall_text)
+        self.assertNotIn("Restored backup:", uninstall_text)
 
     def test_package_layout_and_manifest_match_install_targets(self) -> None:
         package_files = sorted(p.relative_to(REPO_ROOT / "package").as_posix() for p in (REPO_ROOT / "package").rglob("*") if p.is_file())

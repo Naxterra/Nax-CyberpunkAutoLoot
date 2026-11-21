@@ -82,8 +82,7 @@ try {
   $manifest = [ordered]@{
     version = $verification.version
     installedAtUtc = [DateTime]::UtcNow.ToString("o")
-    backupDir = if ($backedUpFiles.Count -gt 0) { $backupDir } else { "" }
-    backedUpFiles = $backedUpFiles
+    preInstallBackupDir = if ($backedUpFiles.Count -gt 0) { $backupDir } else { "" }
     installedFiles = @($fileEntries | ForEach-Object {
       [ordered]@{
         relativePath = $_.RelativePath
