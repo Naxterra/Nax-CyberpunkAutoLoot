@@ -122,10 +122,13 @@ class TestAutoLootContracts(unittest.TestCase):
     def test_detach_and_attach_clear_stale_state(self) -> None:
         attach_block = self.reds_text.split("@wrapMethod(PlayerPuppet)\nprotected cb func OnGameAttached()", 1)[1].split("@wrapMethod(PlayerPuppet)\nprotected cb func OnDetach()", 1)[0]
         detach_block = self.reds_text.split("@wrapMethod(PlayerPuppet)\nprotected cb func OnDetach()", 1)[1].split("@wrapMethod(NPCPuppet)", 1)[0]
+        ensure_block = self.reds_text.split("private func EnsureSettings", 1)[1].split("public func CanRun", 1)[0]
         self.assertIn("ArrayClear(this.naxALPending);", attach_block)
         self.assertNotIn("registry.Clear();", attach_block)
         self.assertIn("ArrayClear(this.naxALPending);", detach_block)
+        self.assertIn("if !this.IsReplacer()", detach_block)
         self.assertIn("registry.Clear();", detach_block)
+        self.assertIn("!player.IsAttached()", ensure_block)
         candidates_block = self.reds_text.split("public func Candidates(game: GameInstance)", 1)[1].split("public func GetLootRegistry", 1)[0]
         self.assertIn("this.m_entities = retained;", candidates_block)
 

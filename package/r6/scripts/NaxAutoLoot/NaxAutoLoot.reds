@@ -138,9 +138,11 @@ protected cb func OnDetach() -> Bool {
   };
   this.naxALSettings = null;
   ArrayClear(this.naxALPending);
-  let registry: ref<Registry> = GetLootRegistry(this.GetGame());
-  if IsDefined(registry) {
-    registry.Clear();
+  if !this.IsReplacer() {
+    let registry: ref<Registry> = GetLootRegistry(this.GetGame());
+    if IsDefined(registry) {
+      registry.Clear();
+    };
   };
   return wrappedMethod();
 }
@@ -219,7 +221,7 @@ public func NaxALInventoryAccessible() -> Bool {
 
 public class Runtime extends IScriptable {
   private func EnsureSettings(player: ref<PlayerPuppet>) -> Bool {
-    if !IsDefined(player) {
+    if !IsDefined(player) || !player.IsAttached() {
       return false;
     };
     if !IsDefined(player.naxALSettings) {
