@@ -482,19 +482,18 @@ public let naxALHoldSeconds: Float;
 
 @addMethod(activityLogEntryLogicController)
 public func NaxALTryCombine(text: String, holdSeconds: Float) -> Bool {
-  if this.IsAvailable() || NotEquals(this.naxALBaseText, text) || Equals(text, "") {
+  if this.IsAvailable() || this.m_size > Cast<Uint16>(0) || NotEquals(this.naxALBaseText, text) || Equals(text, "") {
     return false;
   };
   this.naxALRepeatCount += 1;
   this.naxALHoldSeconds = holdSeconds;
   let combined: String = s"\(text) (x\(this.naxALRepeatCount))";
   this.m_displayText = combined;
-  this.m_size = Cast<Uint16>(0);
   if IsDefined(this.m_root) {
     this.m_root.SetLetterCase(textLetterCase.UpperCase);
     this.m_root.SetText(combined);
+    this.m_root.SetOpacity(1.0);
   };
-  this.m_typingAnim.Stop();
   this.m_disappearingAnim.Stop();
   let delay: Float = holdSeconds > 0.0 ? holdSeconds : 1.0;
   this.m_disappearingAnim = new inkAnimController();
@@ -541,6 +540,16 @@ public func AddNewEntry(const value: script_ref<String>) -> Void {
     if IsDefined(entry) {
       entry.naxALHoldSeconds = holdSeconds;
       if combine && entry.NaxALTryCombine(text, holdSeconds) {
+        if this.m_readIndex < this.m_writeIndex {
+          this.m_entries[this.m_readIndex % this.m_maxSize] = "";
+          this.m_readIndex += 1;
+          if this.m_readIndex < this.m_writeIndex {
+            this.AddNewEntry(this.m_entries[this.m_readIndex % this.m_maxSize]);
+          } else {
+            this.m_readIndex = 0;
+            this.m_writeIndex = 0;
+          };
+        };
         return;
       };
     };
@@ -709,7 +718,7 @@ public class Runtime extends IScriptable {
     };
   }
 
-  private func CanCollectItem(player: ref<PlayerPuppet>, data: ref<gameItemData>) -> Bool {
+  private func CanCollectItem(player: ref<PlayerPuppet>, source: ref<GameObject>, data: ref<gameItemData>) -> Bool {
     if !IsDefined(data) || !IsDefined(player) || !IsDefined(player.naxALSettings) {
       return false;
     };
@@ -717,8 +726,10 @@ public class Runtime extends IScriptable {
     if data.HasTag(n"UnequipBlocked") || data.HasTag(n"TakeAndEquip") {
       return false;
     };
-    if data.HasTag(n"Quest") && !settings.lootQuestItems {
-      return false;
+    if data.HasTag(n"Quest") {
+      if !settings.lootQuestItems || !IsDefined(source) || !this.WithinRadius(player, source, ClampF(settings.questRadius, 2.0, 10.0)) {
+        return false;
+      };
     };
     let itemType: gamedataItemType = data.GetItemType();
     if Equals(itemType, gamedataItemType.Wea_HeavyMachineGun) {
@@ -940,7 +951,7 @@ public class Runtime extends IScriptable {
       if collected >= budget {
         break;
       };
-      if this.CanCollectItem(player, data) {
+      if this.CanCollectItem(player, source, data) {
         id = data.GetID();
         beforeSource = ts.GetItemQuantity(source, id);
         previousPlayer = ts.GetItemQuantity(player, id);
@@ -963,7 +974,7 @@ public class Runtime extends IScriptable {
     let hadDropItemInInventory: Bool = IsDefined(dropItem) && ts.GetItemQuantity(drop, dropItem.GetItemID()) > 0;
     let collected: Int32 = this.TransferInventory(ts, player, drop, budget);
     let allowQuest: Bool = IsDefined(player.naxALSettings) && player.naxALSettings.lootQuestItems;
-    if collected >= budget || !IsDefined(dropItem) || (dropItem.IsQuest() && !allowQuest) || !this.CanCollectItem(player, dropItem.GetItemData()) {
+    if collected >= budget || !IsDefined(dropItem) || (dropItem.IsQuest() && !allowQuest) || !this.CanCollectItem(player, drop, dropItem.GetItemData()) {
       return collected;
     };
     let id: ItemID = dropItem.GetItemID();
@@ -1014,7 +1025,7 @@ public class Runtime extends IScriptable {
     };
     if IsDefined(itemObject) {
       let allowQuest: Bool = IsDefined(player.naxALSettings) && player.naxALSettings.lootQuestItems;
-      if (itemObject.IsQuest() && !allowQuest) || !this.CanCollectItem(player, itemObject.GetItemData()) {
+      if (itemObject.IsQuest() && !allowQuest) || !this.CanCollectItem(player, itemObject, itemObject.GetItemData()) {
         return 0;
       };
       let inventoryCount: Int32 = this.TransferInventory(ts, player, itemObject, budget);
@@ -1175,6 +1186,25 @@ public class Runtime extends IScriptable {
       || IsDefined(object as ItemObject);
   }
 
+  private func HasCollectibleLoot(player: ref<PlayerPuppet>, ts: ref<TransactionSystem>, object: ref<GameObject>) -> Bool {
+    let items: array<wref<gameItemData>>;
+    ts.GetItemList(object, items);
+    for data in items {
+      if this.CanCollectItem(player, object, data) {
+        return true;
+      };
+    };
+    let drop: ref<gameItemDropObject> = object as gameItemDropObject;
+    if IsDefined(drop) && IsDefined(drop.GetItemObject()) {
+      return this.CanCollectItem(player, drop, drop.GetItemObject().GetItemData());
+    };
+    let item: ref<ItemObject> = object as ItemObject;
+    if IsDefined(item) {
+      return this.CanCollectItem(player, item, item.GetItemData());
+    };
+    return false;
+  }
+
   private func UpdateHighlights(game: GameInstance, player: ref<PlayerPuppet>, candidates: array<ref<GameObject>>) -> Void {
     let registry: ref<Registry> = GetLootRegistry(game);
     if !IsDefined(registry) {
@@ -1202,7 +1232,7 @@ public class Runtime extends IScriptable {
             registry.ApplyHighlight(candidate, player, EFocusOutlineType.IMPORTANT_INTERACTION, EFocusForcedHighlightType.IMPORTANT_INTERACTION);
             ArrayPush(activeIDs, id);
           } else {
-            if this.Accessible(player, candidate, hlRadius) {
+            if settings.enabled && this.Accessible(player, candidate, hlRadius) && this.HasCollectibleLoot(player, ts, candidate) {
               registry.ApplyHighlight(candidate, player, EFocusOutlineType.ITEM, EFocusForcedHighlightType.ITEM);
               ArrayPush(activeIDs, id);
             } else {
@@ -1228,6 +1258,10 @@ public class Runtime extends IScriptable {
     };
     let game: GameInstance = player.GetGame();
     if !this.CanRun(player) {
+      let registry: ref<Registry> = GetLootRegistry(game);
+      if IsDefined(registry) && registry.HighlightedCount() > 0 {
+        registry.ClearHighlights(game, player.GetEntityID());
+      };
       return "";
     };
     let inVehicle: Bool = IsDefined(GetMountedVehicle(player));
