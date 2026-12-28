@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $repoRoot = $PSScriptRoot
-$version = "1.1.0"
+$version = "1.2.0"
 $packageDir = Join-Path $repoRoot "package"
 $buildDir = Join-Path $repoRoot "build"
 $distDir = Join-Path $repoRoot "dist"
@@ -35,7 +35,7 @@ foreach ($required in @($GameDirectory, $LuaExecutable, $sccExe, $vanillaCache, 
 }
 
 New-Item -ItemType Directory -Path $buildDir -Force | Out-Null
-Get-ChildItem -LiteralPath $buildDir -Force | Where-Object { $_.Name -ne "backups" } | Remove-Item -Recurse -Force
+Get-ChildItem -LiteralPath $buildDir -Force | Where-Object { $_.Name -ne "backups" -and $_.Name -ne "disabled-third-party" } | Remove-Item -Recurse -Force
 if (Test-Path -LiteralPath $distDir) {
   Remove-Item -LiteralPath $distDir -Recurse -Force
 }
@@ -72,6 +72,12 @@ function Invoke-RedscriptCheck {
 
   Copy-Item -LiteralPath (Join-Path $packageDir "r6\scripts\NaxAutoLoot") -Destination $scripts -Recurse -Force
   Copy-Item -LiteralPath $vanillaCache -Destination (Join-Path $cache "final.redscripts") -Force
+  $hintsDir = Join-Path $GameDirectory "r6\config\redsUserHints"
+  if (Test-Path -LiteralPath $hintsDir) {
+    $destHints = Join-Path $modeRoot "r6\config\redsUserHints"
+    New-Item -ItemType Directory -Path (Split-Path -Path $destHints -Parent) -Force | Out-Null
+    Copy-Item -LiteralPath $hintsDir -Destination $destHints -Recurse -Force
+  }
   Set-Content -LiteralPath $pathsFile -Value @($PluginScripts) -Encoding utf8NoBOM
 
   $stagedCount = @(Get-ChildItem -LiteralPath $scripts -Recurse -File -Filter "*.reds").Count
@@ -109,7 +115,20 @@ function Invoke-RedscriptCheck {
 
 $pluginScripts = @()
 if (Test-Path -LiteralPath $red4extDir) {
-  $pluginScripts = @(Get-ChildItem -LiteralPath $red4extDir -Recurse -File -Filter "*.reds" | Sort-Object FullName | ForEach-Object { $_.FullName })
+  $allPluginScripts = @(Get-ChildItem -LiteralPath $red4extDir -Recurse -File -Filter "*.reds" | Sort-Object FullName | ForEach-Object { $_.FullName })
+  $redFuncGameDir = Join-Path $red4extDir "RedFunctions\scripts\game"
+  if (Test-Path -LiteralPath $redFuncGameDir) {
+    $latestVerDir = Get-ChildItem -LiteralPath $redFuncGameDir -Directory | Sort-Object Name -Descending | Select-Object -First 1
+    if ($latestVerDir) {
+      $latestPrefix = [System.IO.Path]::GetFullPath($latestVerDir.FullName) + [System.IO.Path]::DirectorySeparatorChar
+      $gamePrefix = [System.IO.Path]::GetFullPath($redFuncGameDir) + [System.IO.Path]::DirectorySeparatorChar
+      $allPluginScripts = @($allPluginScripts | Where-Object {
+        $full = [System.IO.Path]::GetFullPath($_)
+        -not $full.StartsWith($gamePrefix, [System.StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($latestPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+      })
+    }
+  }
+  $pluginScripts = $allPluginScripts
 }
 
 Invoke-RedscriptCheck -Mode "full" -IncludeAllGameScripts $true -PluginScripts $pluginScripts
@@ -122,7 +141,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Running Python contract tests..."
-python -m unittest discover -s $testsDir -v
+$pyCmd = if (Get-Command py -ErrorAction SilentlyContinue) { "py" } else { "python" }
+& $pyCmd -m unittest discover -s $testsDir -v
 if ($LASTEXITCODE -ne 0) {
   throw "Python contract tests failed with exit code $LASTEXITCODE."
 }

@@ -2,9 +2,14 @@ local repoRoot = arg and arg[1] or "."
 local initPath = repoRoot .. "/package/bin/x64/plugins/cyber_engine_tweaks/mods/NaxAutoLoot/init.lua"
 
 local function loadInitWithEnv(env)
-  local chunk, loadErr = loadfile(initPath)
+  if setfenv then
+    local chunk, loadErr = loadfile(initPath)
+    assert(chunk, "failed to load init.lua: " .. tostring(loadErr))
+    setfenv(chunk, env)
+    return chunk()
+  end
+  local chunk, loadErr = loadfile(initPath, "t", env)
   assert(chunk, "failed to load init.lua: " .. tostring(loadErr))
-  setfenv(chunk, env)
   return chunk()
 end
 
@@ -12,8 +17,10 @@ local function makeRuntime(options)
   options = options or {}
   local events = {}
   local observers = {}
+  local hotkeys = {}
+  local inputs = {}
   local logged = {}
-  local calls = { tick = 0, status = 0, newObject = 0 }
+  local calls = { tick = 0, status = 0, newObject = 0, toggleEnabled = 0, toggleHighlights = 0, notifyPause = {} }
   local playerAttached = true
   local playerObj = {
     IsPlayer = function() return playerAttached end
@@ -31,7 +38,21 @@ local function makeRuntime(options)
     Status = function(_, player)
       calls.status = calls.status + 1
       assert(player == playerObj, "Status must receive Game.GetPlayer()")
-      return options.statusResult or "Nax AutoLoot 1.1.0: ok"
+      return options.statusResult or "Nax AutoLoot 1.2.0: ok"
+    end,
+    ToggleEnabled = function(_, player)
+      calls.toggleEnabled = calls.toggleEnabled + 1
+      assert(player == playerObj, "ToggleEnabled must receive Game.GetPlayer()")
+      return "Nax AutoLoot: Disabled"
+    end,
+    ToggleHighlights = function(_, player)
+      calls.toggleHighlights = calls.toggleHighlights + 1
+      assert(player == playerObj, "ToggleHighlights must receive Game.GetPlayer()")
+      return "Nax AutoLoot: Highlights ON"
+    end,
+    NotifyPause = function(_, player, isPaused)
+      assert(player == playerObj, "NotifyPause must receive Game.GetPlayer()")
+      table.insert(calls.notifyPause, isPaused)
     end
   }
 
@@ -50,6 +71,12 @@ local function makeRuntime(options)
     },
     registerForEvent = function(name, fn)
       events[name] = fn
+    end,
+    registerHotkey = function(id, _, fn)
+      hotkeys[id] = fn
+    end,
+    registerInput = function(id, _, fn)
+      inputs[id] = fn
     end,
     NewObject = function(name)
       calls.newObject = calls.newObject + 1
@@ -73,6 +100,8 @@ local function makeRuntime(options)
     env = env,
     events = events,
     observers = observers,
+    hotkeys = hotkeys,
+    inputs = inputs,
     logged = logged,
     calls = calls,
     playerObj = playerObj,
@@ -91,11 +120,10 @@ end
 
 local function evaluate_init_and_tick_after_grace_window()
   local rt = makeRuntime({ tickResult = "collected stacks=2; dismantle requests=0" })
-  assert(rt.mod.version == "1.1.0", "expected version 1.1.0")
+  assert(rt.mod.version == "1.2.0", "expected version 1.2.0")
   rt.events.onInit()
-  assert(hasLog(rt.logged, "1.1.0 initialized"), "missing init log")
+  assert(hasLog(rt.logged, "1.2.0 initialized"), "missing init log")
 
-  -- 3s grace window: up to 3.4s from -3 hits 0.4s (< 0.5s), then +0.2s reaches 0.6s (>= 0.5s).
   rt.events.onUpdate(3.4)
   assert(rt.calls.tick == 0, "Tick ran before grace window completed")
   rt.events.onUpdate(0.2)
@@ -190,7 +218,46 @@ local function reinit_recovers_after_shutdown_or_error()
   rt.events.onInit()
   rt.events.onUpdate(3.5)
   assert(rt.calls.tick == 2, "Tick must recover cleanly on subsequent onInit")
-  assert(string.find(rt.mod.Status(), "CET helper 1.1.0", 1, true), "Status must report healthy state after reinit")
+  assert(string.find(rt.mod.Status(), "CET helper 1.2.0", 1, true), "Status must report healthy state after reinit")
+end
+
+local function toggle_hotkey_invokes_bridge_toggle_enabled()
+  local rt = makeRuntime()
+  rt.events.onInit()
+  local fn = rt.hotkeys["nax_autoloot_toggle"]
+  assert(type(fn) == "function", "expected nax_autoloot_toggle hotkey")
+  fn()
+  assert(rt.calls.toggleEnabled == 1, "expected ToggleEnabled call")
+  assert(hasLog(rt.logged, "Nax AutoLoot: Disabled"), "expected toggle confirmation log")
+end
+
+local function highlight_hotkey_invokes_bridge_toggle_highlights()
+  local rt = makeRuntime()
+  rt.events.onInit()
+  local fn = rt.hotkeys["nax_autoloot_highlights"]
+  assert(type(fn) == "function", "expected nax_autoloot_highlights hotkey")
+  fn()
+  assert(rt.calls.toggleHighlights == 1, "expected ToggleHighlights call")
+  assert(hasLog(rt.logged, "Nax AutoLoot: Highlights ON"), "expected highlight confirmation log")
+end
+
+local function hold_to_pause_blocks_ticks_while_held_and_resumes_on_release()
+  local rt = makeRuntime()
+  rt.events.onInit()
+  rt.events.onUpdate(3.5)
+  assert(rt.calls.tick == 1, "expected initial tick")
+
+  local inputFn = rt.inputs["nax_autoloot_pause"]
+  assert(type(inputFn) == "function", "expected nax_autoloot_pause input")
+  inputFn(true)
+  assert(string.find(rt.mod.Status(), "[paused]", 1, true), "Status must show paused while held")
+  rt.events.onUpdate(2.0)
+  assert(rt.calls.tick == 1, "Tick must not run while hold-to-pause is active")
+
+  inputFn(false)
+  rt.events.onUpdate(0.5)
+  assert(rt.calls.tick == 2, "Tick must resume after hold-to-pause is released")
+  assert(#rt.calls.notifyPause == 2 and rt.calls.notifyPause[1] == true and rt.calls.notifyPause[2] == false, "expected pause/resume notifications")
 end
 
 local tests = {
@@ -202,6 +269,9 @@ local tests = {
   { "missing_bridge_prevents_ticks_and_reports_status", missing_bridge_prevents_ticks_and_reports_status },
   { "shutdown_clears_bridge_and_stops_ticks", shutdown_clears_bridge_and_stops_ticks },
   { "reinit_recovers_after_shutdown_or_error", reinit_recovers_after_shutdown_or_error },
+  { "toggle_hotkey_invokes_bridge_toggle_enabled", toggle_hotkey_invokes_bridge_toggle_enabled },
+  { "highlight_hotkey_invokes_bridge_toggle_highlights", highlight_hotkey_invokes_bridge_toggle_highlights },
+  { "hold_to_pause_blocks_ticks_while_held_and_resumes_on_release", hold_to_pause_blocks_ticks_while_held_and_resumes_on_release },
 }
 
 for _, entry in ipairs(tests) do

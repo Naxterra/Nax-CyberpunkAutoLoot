@@ -32,14 +32,17 @@ class TestAutoLootContracts(unittest.TestCase):
         self.assertIn('GetTargetSlotTransform(object, n"Hips"', self.reds_text)
         self.assertIn("lootObject.GetOwner()", self.reds_text)
 
-    def test_combat_toggle_defaults_enabled_and_guards_combat_when_off(self) -> None:
+    def test_combat_and_vehicle_toggles_gate_can_run_correctly(self) -> None:
         self.assertIn("public let lootInCombat: Bool = true;", self.reds_text)
-        self.assertIn('@runtimeProperty("ModSettings.displayName", "Loot during combat")', self.reds_text)
-        self.assertIn("let lootInCombat: Bool = IsDefined(player.naxALSettings) ? player.naxALSettings.lootInCombat : true;", self.reds_text)
+        self.assertIn("public let lootInVehicles: Bool = true;", self.reds_text)
+        self.assertIn("public let vehicleRadius: Float = 10.0;", self.reds_text)
+        self.assertIn("public let radius: Float = 12.0;", self.reds_text)
+        self.assertIn('@runtimeProperty("ModSettings.max", "50")', self.reds_text)
         self.assertIn("if !lootInCombat && player.IsInCombat()", self.reds_text)
+        self.assertIn("if inVehicle && !lootInVehicles", self.reds_text)
         self.assertIn("AreSceneInteractionsBlocked()", self.reds_text)
         self.assertIn("IsRewindableSectionActive()", self.reds_text)
-        self.assertIn("IsActorInWorkspot(player)", self.reds_text)
+        self.assertIn("if !inVehicle && GameInstance.GetWorkspotSystem(game).IsActorInWorkspot(player)", self.reds_text)
         self.assertIn("(sceneTier == 1 || sceneTier == 2)", self.reds_text)
 
     def test_all_loot_candidate_sources_and_attachment_hooks_present(self) -> None:
@@ -52,18 +55,27 @@ class TestAutoLootContracts(unittest.TestCase):
             "gameItemDropObject",
             "ItemObject",
             "GameObject",
+            "activityLogGameController",
+            "activityLogEntryLogicController",
         ):
             self.assertIn(f"@wrapMethod({target})", self.reds_text)
         self.assertIn("GetMappinEntries(gamemappinsMappinTargetType.World", self.reds_text)
         self.assertIn("hud.NaxALCandidates(game)", self.reds_text)
         self.assertIn("GetTargetParts(player, query, parts)", self.reds_text)
 
-    def test_accessible_handles_loose_items_and_ragdolled_npcs(self) -> None:
+    def test_accessible_handles_loose_items_ragdolls_sources_and_quest_opt_in(self) -> None:
+        self.assertIn("public let lootQuestItems: Bool = false;", self.reds_text)
         accessible_block = self.reds_text.split("private func Accessible", 1)[1].split("private func Remember", 1)[0]
         npc_branch = accessible_block.split("if IsDefined(npc) {", 1)[1].split("if StatusEffectSystem.ObjectHasStatusEffect", 1)[0]
         self.assertNotIn("NonInteractable", npc_branch)
+        self.assertIn("if !IsDefined(settings) || !settings.lootQuestItems", accessible_block)
+        self.assertIn("settings.questRadius", accessible_block)
+        self.assertIn("settings.lootBodies", npc_branch)
+        self.assertIn("settings.lootContainers", accessible_block)
+        self.assertIn("settings.lootLooseItems", accessible_block)
         self.assertIn("IsDefined(object as gameLootObject)", accessible_block)
         self.assertIn("item.IsConnectedWithDrop()", accessible_block)
+        self.assertIn("this.Accessible(player, connectedDrop, radius)", accessible_block)
         self.assertIn("bag.IsContainer()", accessible_block)
         self.assertIn("!npc.IsVendor()", npc_branch)
         self.assertIn("!npc.IsPlayerCompanion()", npc_branch)
@@ -74,25 +86,47 @@ class TestAutoLootContracts(unittest.TestCase):
             "InspectableItemObject",
             "IsPlayerStash()",
             "IsWardrobe()",
+            "IsAnyClueEnabled()",
         ):
             self.assertIn(blocked, accessible_block)
 
-    def test_collect_and_scrap_protections_enforced(self) -> None:
+    def test_granular_item_filters_and_scrap_protections_enforced(self) -> None:
+        self.assertIn("public let lootBrokenWeapons: Bool = false;", self.reds_text)
         collect_item_block = self.reds_text.split("private func CanCollectItem", 1)[1].split("public func CanScrap", 1)[0]
-        for tag in ('n"Quest"', 'n"UnequipBlocked"', 'n"TakeAndEquip"', "Wea_HeavyMachineGun"):
-            self.assertIn(tag, collect_item_block)
+        for guard in (
+            'n"UnequipBlocked"',
+            'n"TakeAndEquip"',
+            'n"Quest"',
+            "settings.lootQuestItems",
+            "Wea_HeavyMachineGun",
+            "RPGManager.IsItemBroken(data)",
+            "settings.lootBrokenWeapons",
+            "settings.lootIconics",
+            "settings.lootCash",
+            "settings.lootAmmo",
+            "settings.lootComponents",
+            "settings.lootRecipes",
+            "settings.lootJewellery",
+            "settings.lootJunk",
+            "settings.lootProgressionShards",
+            "settings.lootReadableShards",
+            "settings.lootConsumables",
+            "settings.lootWeapons",
+            "settings.lootClothing",
+            "settings.lootAttachments",
+            "settings.lootWeaponMods",
+            "settings.lootOtherItems",
+            "settings.minPickupTier",
+        ):
+            self.assertIn(guard, collect_item_block)
 
         can_scrap_block = self.reds_text.split("public func CanScrap", 1)[1].split("private func Accessible", 1)[0]
         for guard in (
             'n"Quest"',
             'n"UnequipBlocked"',
-            'n"IconicWeapon"',
-            'n"IconicRecipe"',
-            'n"Iconic"',
             'n"Jewellery"',
             "Gen_Jewellery",
-            "RPGManager.IsItemIconic(data)",
-            "gamedataStatType.IsItemIconic",
+            "IsItemIconicData(data)",
             "RPGManager.IsItemCrafted(data)",
             "IsItemPlayerFavourite",
             "OutfitEquipped",
@@ -106,6 +140,18 @@ class TestAutoLootContracts(unittest.TestCase):
         scrap_block = self.reds_text.split("private func ScrapPending", 1)[1].split("private func PushCandidate", 1)[0]
         self.assertIn("IsDefined(action)", scrap_block)
 
+    def test_highlights_and_activity_log_notifications_contracts(self) -> None:
+        self.assertIn("public let highlightsEnabled: Bool = false;", self.reds_text)
+        self.assertIn("GameObject.ForceVisionAppearance(object, data);", self.reds_text)
+        self.assertIn("evt.apply = false;", self.reds_text)
+        self.assertIn("registry.ClearHighlights(this.GetGame(), this.GetEntityID());", self.reds_text)
+        self.assertIn("registry.PruneHighlights(game, player.GetEntityID(), activeIDs);", self.reds_text)
+        self.assertIn("NaxALTryCombine(text, holdSeconds)", self.reds_text)
+        self.assertIn("PlaySoundEvent(player, n\"ui_loot_generic\")", self.reds_text)
+        self.assertIn("public func ToggleEnabled(player: ref<PlayerPuppet>) -> String", self.reds_text)
+        self.assertIn("public func ToggleHighlights(player: ref<PlayerPuppet>) -> String", self.reds_text)
+        self.assertIn("public func NotifyPause(player: ref<PlayerPuppet>, paused: Bool) -> Void", self.reds_text)
+
     def test_drop_collection_falls_back_to_transfer_and_take_item(self) -> None:
         drop_block = self.reds_text.split("private func CollectDrop", 1)[1].split("private func CollectFrom", 1)[0]
         self.assertIn("hadDropItemInInventory", drop_block)
@@ -116,20 +162,19 @@ class TestAutoLootContracts(unittest.TestCase):
         collect_from_block = self.reds_text.split("private func CollectFrom", 1)[1].split("private func ScrapPending", 1)[0]
         self.assertIn("allowOwnerFallback", collect_from_block)
         self.assertIn("return this.CollectFrom(player, drop, radius, budget, processedIDs, false);", collect_from_block)
-        accessible_block = self.reds_text.split("private func Accessible", 1)[1].split("private func Remember", 1)[0]
-        self.assertIn("this.Accessible(player, connectedDrop, radius)", accessible_block)
 
     def test_detach_and_attach_clear_stale_state(self) -> None:
         attach_block = self.reds_text.split("@wrapMethod(PlayerPuppet)\nprotected cb func OnGameAttached()", 1)[1].split("@wrapMethod(PlayerPuppet)\nprotected cb func OnDetach()", 1)[0]
         detach_block = self.reds_text.split("@wrapMethod(PlayerPuppet)\nprotected cb func OnDetach()", 1)[1].split("@wrapMethod(NPCPuppet)", 1)[0]
-        ensure_block = self.reds_text.split("private func EnsureSettings", 1)[1].split("public func CanRun", 1)[0]
+        ensure_block = self.reds_text.split("private func EnsureSettings", 1)[1].split("private func PostActivityLog", 1)[0]
         self.assertIn("ArrayClear(this.naxALPending);", attach_block)
         self.assertNotIn("registry.Clear();", attach_block)
         self.assertIn("ArrayClear(this.naxALPending);", detach_block)
+        self.assertIn("registry.ClearHighlights(this.GetGame(), this.GetEntityID());", detach_block)
         self.assertIn("if !this.IsReplacer()", detach_block)
         self.assertIn("registry.Clear();", detach_block)
         self.assertIn("!player.IsAttached()", ensure_block)
-        candidates_block = self.reds_text.split("public func Candidates(game: GameInstance)", 1)[1].split("public func GetLootRegistry", 1)[0]
+        candidates_block = self.reds_text.split("public func Candidates(game: GameInstance)", 1)[1].split("public func ApplyHighlight", 1)[0]
         self.assertIn("this.m_entities = retained;", candidates_block)
 
     def test_uninstall_removes_payload_instead_of_restoring_prior_mod(self) -> None:
@@ -150,9 +195,9 @@ class TestAutoLootContracts(unittest.TestCase):
                 "r6/scripts/NaxAutoLoot/NaxAutoLoot.reds",
             ],
         )
-        self.assertIn('version = "1.1.0"', self.lua_text)
+        self.assertIn('version = "1.2.0"', self.lua_text)
         self.assertIn("if elapsed < 0.5 then return end", self.lua_text)
-        self.assertIn("Nax AutoLoot 1.1.0", self.reds_text)
+        self.assertIn("Nax AutoLoot 1.2.0", self.reds_text)
         forbidden_origin = "Cyberpunk" + "QoL"
         for text_file in REPO_ROOT.rglob("*"):
             rel_parts = text_file.relative_to(REPO_ROOT).parts
@@ -175,7 +220,7 @@ class TestAutoLootContracts(unittest.TestCase):
         self.assertTrue(readme_path.is_file(), "README.md must exist")
         self.assertIn("Nax Source-Available License", license_path.read_text(encoding="utf-8"))
         readme_text = readme_path.read_text(encoding="utf-8")
-        self.assertIn("1.1.0", readme_text)
+        self.assertIn("1.2.0", readme_text)
         self.assertIsNone(re.search(r"\b\d+\s+tests?\b", readme_text, re.IGNORECASE))
         for doc in (checklist_path, readme_path, notices_path):
             content = doc.read_text(encoding="utf-8")
